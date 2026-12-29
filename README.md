@@ -60,23 +60,29 @@ agents/
 └── codex/AGENTS.md     # Codex-specific loader
 ```
 
-The installer creates these links:
+The installer writes a marked block into two real files and creates two links:
 
 ```text
-~/.claude/CLAUDE.md  -> ~/.dotfiles/agents/claude/CLAUDE.md
+~/.claude/CLAUDE.md   # contains agents/claude/CLAUDE.md
+~/.codex/AGENTS.md    # contains agents/codex/AGENTS.md
 ~/.claude/guidelines -> ~/.dotfiles/agents/shared/guidelines
-~/.codex/AGENTS.md    -> ~/.dotfiles/agents/codex/AGENTS.md
-~/.codex/guidelines   -> ~/.dotfiles/agents/shared/guidelines
+~/.codex/guidelines  -> ~/.dotfiles/agents/shared/guidelines
 ```
 
-The operation is idempotent and refuses to overwrite existing regular files,
-directories, or links owned by something else. On a machine with pre-existing
-agent instructions, compare and move those four paths out of the way before
-running `make link`. `make unlink` removes only links that point back into this
-repository.
+Edit the sources in `agents/` and rerun `make link`; edits inside the block are
+overwritten. Anything outside the block, such as the one `ax doctor` maintains, is
+kept. The operation is idempotent and refuses to replace existing `guidelines`
+directories or links owned by something else; move those aside first. `make unlink`
+removes only the blocks and links owned by this repository.
 
 Runtime and machine-specific files such as `~/.claude/settings.json` and
 `~/.codex/config.toml` are intentionally not managed here.
+
+## Alongside `ax doctor`
+
+`ax doctor` sets up Alephic work tooling and edits some of the same files. Run
+`make link` first, then `ax doctor`. See [`CLAUDE.md`](./CLAUDE.md) for which tool
+owns what.
 
 ## Additional resources
 

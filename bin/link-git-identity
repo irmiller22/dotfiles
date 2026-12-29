@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Keeps machine-specific git settings out of the tracked config and applies the
+# personal identity to personal repositories.
+#
+# `git config --global` writes to ~/.gitconfig when that file exists, and to
+# ~/.config/git/config (stowed from this repo) when it does not. Making sure a real
+# ~/.gitconfig exists keeps writes from `ax doctor` and `gh` out of the repo.
+set -euo pipefail
+
+GITCONFIG="$HOME/.gitconfig"
+# Git expands these tildes itself.
+# shellcheck disable=SC2088
+PERSONAL_CONFIG="~/.config/git/personal"
+# shellcheck disable=SC2088
+PERSONAL_DIRS=("~/.dotfiles/" "~/Development/personal/")
+
+remove_includes() {
+  local dir
+  for dir in "${PERSONAL_DIRS[@]}"; do
+    git config --file "$GITCONFIG" --remove-section "includeIf.gitdir:$dir" 2>/dev/null || true
+  done
+}
+
+link_identity() {
+  local dir backup_path
+
+  if [ -L "$GITCONFIG" ]; then
+    if [ -e "$GITCONFIG" ]; then
+      echo "Refusing to edit linked file: $GITCONFIG" >&2
+      return 1
+    fi
+    backup_path="$GITCONFIG.pre-dotfiles"
+    if [ -e "$backup_path" ] || [ -L "$backup_path" ]; then
+      backup_path="$backup_path.$(date +%Y%m%d%H%M%S)"
+    fi
+    mv "$GITCONFIG" "$backup_path"
+    echo "Moved dangling link $GITCONFIG -> $backup_path"
+  fi
+  touch "$GITCONFIG"
+
+  # The last value wins, so the includes must follow [user]. Creating [user] first
+  # means a later `git config --global user.email` edits it in place, above them.
+  if ! git config --file "$GITCONFIG" --get user.name >/dev/null; then
+    git config --file "$GITCONFIG" user.name "Ian Miller"
+  fi
+  remove_includes
+  for dir in "${PERSONAL_DIRS[@]}"; do
+    git config --file "$GITCONFIG" "includeIf.gitdir:$dir.path" "$PERSONAL_CONFIG"
+  done
+}
+
+case "${1:-}" in
+  link)
+    link_identity
+    ;;
+  unlink)
+    if [ -f "$GITCONFIG" ] && [ ! -L "$GITCONFIG" ]; then
+      remove_includes
+    fi
+    ;;
+  *)
+    echo "Usage: $(basename "$0") <link|unlink>" >&2
+    exit 2
+    ;;
+esac

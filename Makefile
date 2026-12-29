@@ -52,10 +52,12 @@ link: stow-$(OS)
 	bin/backup-stow-conflicts zsh $(HOME)
 	stow -t $(XDG_CONFIG_HOME) config
 	stow -t $(HOME) zsh
+	bin/link-git-identity link
 	bin/link-agent-config link
 
 unlink: stow-$(OS)
 	bin/link-agent-config unlink
+	bin/link-git-identity unlink
 	stow --delete -t $(XDG_CONFIG_HOME) config
 	stow --delete -t $(HOME) zsh
 

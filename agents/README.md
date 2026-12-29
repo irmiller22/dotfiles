@@ -16,8 +16,10 @@ configuration behavior.
 
 `make link` invokes `bin/link-agent-config link`. It links both tools' guideline
 directories to `shared/guidelines/`, so an edit to a shared rule applies to both
-tools. The linker refuses to overwrite unmanaged paths. `make unlink` removes
-only links owned by this repository.
+tools at once. The loaders are copied into a marked block in `~/.claude/CLAUDE.md`
+and `~/.codex/AGENTS.md`, because `ax doctor` maintains its own block in those files;
+rerun `make link` after editing a loader. `make unlink` removes only the blocks and
+links owned by this repository.
 
 Claude expands the `@guidelines/...` references in its loader. Codex does not,
 so its loader explicitly tells Codex which files to read and when.
