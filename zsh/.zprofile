@@ -1,13 +1,19 @@
 export DOTFILES_DIR="$HOME/.dotfiles"
 export DOTFILES="$HOME/.dotfiles"
-export XDG_CONFIG_HOME="$HOME/.config"
+
+# XDG_CONFIG_HOME is deliberately not exported. ~/.config is already the default,
+# and setting it makes pnpm on macOS stop reading ~/Library/Preferences/pnpm, where
+# `ax doctor` stores its minimum-release-age policy.
 
 # Keep $PATH free of duplicates. The prepends below are unconditional, so nested
 # login shells would otherwise stack repeated entries.
 typeset -U path PATH
 
+# `ax doctor` looks for this exact line and appends it if missing.
+if [ -x /opt/homebrew/bin/brew ]; then
+eval "$(/opt/homebrew/bin/brew shellenv)"
+fi
 PATH="$DOTFILES_DIR/bin:$PATH"
-PATH="/opt/homebrew/bin:$PATH"
 export PATH
 
 if type brew &>/dev/null; then

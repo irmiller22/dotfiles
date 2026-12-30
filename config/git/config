@@ -36,7 +36,7 @@
   sync = !legit sync \"$@\"
   publish = !legit publish \"$@\"
   graft = !legit graft \"$@\"
-  unstage = reset --hard HEAD
+  unstage = reset HEAD --
 
 [color]
   ui = auto

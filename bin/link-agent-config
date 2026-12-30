@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
-# Links shared agent guidance into Claude Code and Codex configuration directories.
+# Installs shared agent guidance into Claude Code and Codex configuration directories.
+#
+# The loader files (~/.claude/CLAUDE.md, ~/.codex/AGENTS.md) are real files holding
+# a marked block, not symlinks: `ax doctor` maintains its own block in the same
+# files, and a symlink could send those writes into this repository. The guidelines
+# directories have no other writer, so they are plain symlinks.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -8,6 +13,9 @@ DOTFILES_DIR="${DOTFILES_DIR:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 CLAUDE_LOADER_SOURCE="$DOTFILES_DIR/agents/claude/CLAUDE.md"
 CODEX_LOADER_SOURCE="$DOTFILES_DIR/agents/codex/AGENTS.md"
 GUIDELINES_SOURCE="$DOTFILES_DIR/agents/shared/guidelines"
+
+BLOCK_BEGIN="<!-- BEGIN DOTFILES - managed by make link, edit agents/ in ~/.dotfiles instead -->"
+BLOCK_END="<!-- END DOTFILES -->"
 
 usage() {
   echo "Usage: $(basename "$0") <link|unlink>" >&2
@@ -32,6 +40,105 @@ check_target() {
   fi
 }
 
+is_owned_link() {
+  [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ]
+}
+
+check_block_target() {
+  local source_path="$1" target_path="$2" content
+
+  # Earlier versions of this script symlinked the loader; those are migrated.
+  if is_owned_link "$source_path" "$target_path"; then
+    return 0
+  fi
+  if [ -L "$target_path" ]; then
+    echo "Refusing to replace link owned elsewhere: $target_path" >&2
+    return 1
+  fi
+  if [ ! -e "$target_path" ]; then
+    return 0
+  fi
+  if [ ! -f "$target_path" ]; then
+    echo "Refusing to replace unmanaged path: $target_path" >&2
+    return 1
+  fi
+
+  content="$(cat "$target_path")"
+  case "$content" in
+    *"$BLOCK_BEGIN"*"$BLOCK_END"*) ;;
+    *"$BLOCK_BEGIN"* | *"$BLOCK_END"*)
+      echo "Refusing to edit file with a damaged dotfiles block: $target_path" >&2
+      return 1
+      ;;
+  esac
+}
+
+# Swaps the file in with one rename, so a reader never sees it half-written and an
+# existing symlink is replaced rather than written through.
+write_file() {
+  local target_path="$1" content="$2" temp_path
+  temp_path="$(mktemp "$target_path.XXXXXX")"
+  if [ -f "$target_path" ] && [ ! -L "$target_path" ]; then
+    cp -p "$target_path" "$temp_path"
+  else
+    chmod 644 "$temp_path"
+  fi
+  printf '%s\n' "$content" > "$temp_path"
+  mv "$temp_path" "$target_path"
+}
+
+write_block() {
+  local source_path="$1" target_path="$2" loader block content="" rest
+
+  loader="$(cat "$source_path")"
+  block="$BLOCK_BEGIN
+$loader
+$BLOCK_END"
+  if [ -f "$target_path" ] && [ ! -L "$target_path" ]; then
+    content="$(cat "$target_path")"
+  fi
+
+  case "$content" in
+    "")
+      content="$block"
+      ;;
+    *"$BLOCK_BEGIN"*)
+      rest="${content#*"$BLOCK_BEGIN"}"
+      content="${content%%"$BLOCK_BEGIN"*}$block${rest#*"$BLOCK_END"}"
+      ;;
+    *"$loader"*)
+      # An unmarked copy of the loader: adopt it instead of duplicating it.
+      content="${content%%"$loader"*}$block${content#*"$loader"}"
+      ;;
+    *)
+      content="$block
+
+$content"
+      ;;
+  esac
+
+  if [ -L "$target_path" ] || [ ! -f "$target_path" ] || [ "$(cat "$target_path")" != "$content" ]; then
+    write_file "$target_path" "$content"
+  fi
+}
+
+# Leaves the rest of the file in place, even when nothing else is in it.
+remove_block() {
+  local source_path="$1" target_path="$2" content
+
+  remove_owned_link "$source_path" "$target_path"
+  if [ -L "$target_path" ] || [ ! -f "$target_path" ]; then
+    return 0
+  fi
+
+  content="$(cat "$target_path")"
+  case "$content" in
+    *"$BLOCK_BEGIN"*"$BLOCK_END"*)
+      write_file "$target_path" "${content%%"$BLOCK_BEGIN"*}${content#*"$BLOCK_END"}"
+      ;;
+  esac
+}
+
 create_link() {
   source_path="$1"
   target_path="$2"
@@ -53,9 +160,9 @@ remove_owned_link() {
 link_agent_config() {
   conflicts=0
 
-  check_target "$CLAUDE_LOADER_SOURCE" "$HOME/.claude/CLAUDE.md" || conflicts=1
+  check_block_target "$CLAUDE_LOADER_SOURCE" "$HOME/.claude/CLAUDE.md" || conflicts=1
   check_target "$GUIDELINES_SOURCE" "$HOME/.claude/guidelines" || conflicts=1
-  check_target "$CODEX_LOADER_SOURCE" "$HOME/.codex/AGENTS.md" || conflicts=1
+  check_block_target "$CODEX_LOADER_SOURCE" "$HOME/.codex/AGENTS.md" || conflicts=1
   check_target "$GUIDELINES_SOURCE" "$HOME/.codex/guidelines" || conflicts=1
 
   if [ "$conflicts" -ne 0 ]; then
@@ -64,16 +171,16 @@ link_agent_config() {
   fi
 
   mkdir -p "$HOME/.claude" "$HOME/.codex"
-  create_link "$CLAUDE_LOADER_SOURCE" "$HOME/.claude/CLAUDE.md"
+  write_block "$CLAUDE_LOADER_SOURCE" "$HOME/.claude/CLAUDE.md"
   create_link "$GUIDELINES_SOURCE" "$HOME/.claude/guidelines"
-  create_link "$CODEX_LOADER_SOURCE" "$HOME/.codex/AGENTS.md"
+  write_block "$CODEX_LOADER_SOURCE" "$HOME/.codex/AGENTS.md"
   create_link "$GUIDELINES_SOURCE" "$HOME/.codex/guidelines"
 }
 
 unlink_agent_config() {
-  remove_owned_link "$CLAUDE_LOADER_SOURCE" "$HOME/.claude/CLAUDE.md"
+  remove_block "$CLAUDE_LOADER_SOURCE" "$HOME/.claude/CLAUDE.md"
   remove_owned_link "$GUIDELINES_SOURCE" "$HOME/.claude/guidelines"
-  remove_owned_link "$CODEX_LOADER_SOURCE" "$HOME/.codex/AGENTS.md"
+  remove_block "$CODEX_LOADER_SOURCE" "$HOME/.codex/AGENTS.md"
   remove_owned_link "$GUIDELINES_SOURCE" "$HOME/.codex/guidelines"
 }
 
